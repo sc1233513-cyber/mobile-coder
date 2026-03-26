@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>메모장</title>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="메모장">
+<meta name="theme-color" content="#ffffff">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --bg: #f5f5f5;
+    --surface: #ffffff;
+    --border: #e0e0e0;
+    --text: #333333;
+    --text-light: #888888;
+    --accent: #666666;
+  }
+
+  html, body {
+    height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    height: 44px;
+    flex-shrink: 0;
+  }
+  .header-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .header-actions {
+    display: flex;
+    gap: 12px;
+  }
+  .header-btn {
+    background: none;
+    border: none;
+    font-size: 13px;
+    color: var(--accent);
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+  }
+  .header-btn:active { background: var(--border); }
+  .header-btn.active { color: #2563eb; font-weight: 600; }
+
+  /* ── App container ── */
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  /* ── Toolbar ── */
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    flex-shrink: 0;
+    -webkit-overflow-scrolling: touch;
+  }
+  .toolbar::-webkit-scrollbar { display: none; }
+  .toolbar button {
+    flex-shrink: 0;
+    min-width: 36px;
+    height: 32px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .toolbar button:active { background: #e8e8e8; }
+  .toolbar .sep {
+    width: 1px;
+    height: 20px;
+    background: var(--border);
+    flex-shrink: 0;
+    margin: 0 2px;
+  }
+
+  /* ── Editor pane ── */
+  .editor-pane {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    border-bottom: 1px solid var(--border);
+  }
+  .CodeMirror {
+    height: 100% !important;
+    font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .CodeMirror-gutters {
+    background: var(--bg);
+    border-right: 1px solid var(--border);
+  }
+  .CodeMirror-linenumber { color: var(--text-light); }
+  .CodeMirror-cursor { border-left-color: var(--text); }
+  .CodeMirror-selected { background: #d7e4f5 !important; }
+
+  /* Muted syntax colors for stealth look */
+  .cm-s-default .cm-tag { color: #6b7280; }
+  .cm-s-default .cm-attribute { color: #7c6f64; }
+  .cm-s-default .cm-string { color: #5a7a5a; }
+  .cm-s-default .cm-keyword { color: #6b5b7b; }
+  .cm-s-default .cm-number { color: #7b6b5b; }
+  .cm-s-default .cm-comment { color: #aaaaaa; }
+  .cm-s-default .cm-def { color: #5b6b7b; }
+  .cm-s-default .cm-property { color: #6b6b6b; }
+
+  /* ── Preview pane ── */
+  .preview-pane {
+    flex: 1;
+    min-height: 0;
+    background: var(--surface);
+    overflow: hidden;
+    position: relative;
+  }
+  .preview-pane iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+  }
+  .preview-label {
+    position: absolute;
+    top: 6px;
+    right: 10px;
+    font-size: 11px;
+    color: var(--text-light);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* ── Tab bar ── */
+  .tab-bar {
+    display: flex;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .tab-bar button {
+    flex: 1;
+    padding: 6px;
+    border: none;
+    background: none;
+    font-size: 12px;
+    color: var(--text-light);
+    cursor: pointer;
+    border-top: 2px solid transparent;
+  }
+  .tab-bar button.active {
+    color: var(--text);
+    font-weight: 600;
+    border-top-color: var(--accent);
+  }
+
+  /* ── Mode: editor-only / preview-only ── */
+  .app.mode-editor .preview-pane { display: none; }
+  .app.mode-editor .editor-pane { flex: 1; }
+  .app.mode-preview .editor-pane,
+  .app.mode-preview .toolbar { display: none; }
+  .app.mode-preview .preview-pane { flex: 1; }
+
+  /* ── Keyboard-up adjustment ── */
+  .keyboard-up .preview-pane { display: none; }
+  .keyboard-up .editor-pane { flex: 1; }
+
+  /* ── Lang selector ── */
+  .lang-select {
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 6px;
+    background: var(--surface);
+    color: var(--text);
+    outline: none;
+  }
+</style>
+</head>
+<body>
+
+<div class="app" id="app">
+  <!-- Header -->
+  <div class="header">
+    <span class="header-title">메모장</span>
+    <div class="header-actions">
+      <select class="lang-select" id="langSelect">
+        <option value="htmlmixed">HTML</option>
+        <option value="css">CSS</option>
+        <option value="javascript">JS</option>
+      </select>
+      <button class="header-btn" id="btnRun">실행</button>
+      <button class="header-btn" id="btnClear">지우기</button>
+    </div>
+  </div>
+
+  <!-- Special char toolbar -->
+  <div class="toolbar" id="toolbar">
+    <button data-insert="<">&lt;</button>
+    <button data-insert=">">&gt;</button>
+    <button data-insert="/">/</button>
+    <button data-insert="=">=</button>
+    <div class="sep"></div>
+    <button data-insert="{">{</button>
+    <button data-insert="}">}</button>
+    <button data-insert="(">(</button>
+    <button data-insert=")">)</button>
+    <button data-insert="[">[</button>
+    <button data-insert="]">]</button>
+    <div class="sep"></div>
+    <button data-insert='"'>"</button>
+    <button data-insert="'">'</button>
+    <button data-insert="`">`</button>
+    <button data-insert=";">;</button>
+    <button data-insert=":">:</button>
+    <button data-insert="!">!</button>
+    <div class="sep"></div>
+    <button data-insert="  " style="font-size:11px">Tab</button>
+    <button data-insert="&#10;" style="font-size:11px">Enter</button>
+  </div>
+
+  <!-- Editor -->
+  <div class="editor-pane" id="editorPane">
+    <textarea id="code"></textarea>
+  </div>
+
+  <!-- Preview -->
+  <div class="preview-pane" id="previewPane">
+    <span class="preview-label">미리보기</span>
+    <iframe id="preview" sandbox="allow-scripts allow-modals"></iframe>
+  </div>
+
+  <!-- Bottom tabs -->
+  <div class="tab-bar">
+    <button class="active" data-mode="split">분할</button>
+    <button data-mode="editor">편집</button>
+    <button data-mode="preview">결과</button>
+  </div>
+</div>
+
+<!-- CodeMirror JS -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closetag.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script>
+(function() {
+  const app = document.getElementById('app');
+  const preview = document.getElementById('preview');
+  const langSelect = document.getElementById('langSelect');
+
+  // ── CodeMirror init ──
+  const editor = CodeMirror.fromTextArea(document.getElementById('code'), {
+    mode: 'htmlmixed',
+    lineNumbers: true,
+    lineWrapping: true,
+    autoCloseTags: true,
+    autoCloseBrackets: true,
+    tabSize: 2,
+    indentWithTabs: false,
+    inputStyle: 'contenteditable',  // better mobile support
+    spellcheck: false,
+    autocorrect: false,
+    autocapitalize: false,
+  });
+
+  // Default starter code
+  editor.setValue(`<!DOCTYPE html>
+<html>
+<head>
+  <style>
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      font-family: sans-serif;
+      background: #f0f0f0;
+    }
+    .card {
+      background: white;
+      padding: 24px 32px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      text-align: center;
+    }
+    h1 { color: #333; font-size: 20px; }
+    p { color: #666; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Hello World!</h1>
+    <p>코드를 수정해보세요</p>
+  </div>
+</body>
+</html>`);
+
+  // ── Language switch ──
+  langSelect.addEventListener('change', function() {
+    editor.setOption('mode', this.value);
+  });
+
+  // ── Live preview ──
+  let debounceTimer;
+  function updatePreview() {
+    const code = editor.getValue();
+    const doc = preview.contentDocument || preview.contentWindow.document;
+    doc.open();
+    doc.write(code);
+    doc.close();
+  }
+
+  editor.on('change', function() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(updatePreview, 400);
+  });
+
+  // Run button = instant update
+  document.getElementById('btnRun').addEventListener('click', function() {
+    updatePreview();
+  });
+
+  // Clear
+  document.getElementById('btnClear').addEventListener('click', function() {
+    if (confirm('내용을 모두 지울까요?')) {
+      editor.setValue('');
+      updatePreview();
+    }
+  });
+
+  // Initial render
+  setTimeout(updatePreview, 100);
+
+  // ── Toolbar: insert special chars ──
+  document.getElementById('toolbar').addEventListener('click', function(e) {
+    const btn = e.target.closest('button');
+    if (!btn || !btn.dataset.insert) return;
+
+    e.preventDefault();
+    const text = btn.dataset.insert === '\n' ? '\n' : btn.dataset.insert;
+    const cursor = editor.getCursor();
+    editor.replaceRange(text, cursor);
+    editor.focus();
+    editor.setCursor({ line: cursor.line, ch: cursor.ch + text.length });
+  });
+
+  // ── View mode tabs ──
+  document.querySelector('.tab-bar').addEventListener('click', function(e) {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const mode = btn.dataset.mode;
+
+    // Update active tab
+    this.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+
+    // Set mode
+    app.className = 'app';
+    if (mode === 'editor') app.classList.add('mode-editor');
+    else if (mode === 'preview') {
+      app.classList.add('mode-preview');
+      updatePreview();
+    }
+
+    // Refresh editor layout
+    setTimeout(() => editor.refresh(), 50);
+  });
+
+  // ── Keyboard detection ──
+  const initialHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+
+  function onViewportChange() {
+    const currentHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const diff = initialHeight - currentHeight;
+
+    if (diff > 100) {
+      app.classList.add('keyboard-up');
+    } else {
+      app.classList.remove('keyboard-up');
+    }
+    editor.refresh();
+  }
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', onViewportChange);
+  } else {
+    window.addEventListener('resize', onViewportChange);
+  }
+
+  // ── Prevent iOS zoom on double-tap ──
+  let lastTap = 0;
+  document.addEventListener('touchend', function(e) {
+    const now = Date.now();
+    if (now - lastTap < 300) e.preventDefault();
+    lastTap = now;
+  }, { passive: false });
+
+  // ── LocalStorage persistence ──
+  const STORAGE_KEY = 'memo_code_v1';
+
+  function saveToStorage() {
+    try {
+      localStorage.setItem(STORAGE_KEY, editor.getValue());
+    } catch(e) {}
+  }
+
+  function loadFromStorage() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved !== null) {
+        editor.setValue(saved);
+      }
+    } catch(e) {}
+  }
+
+  // Load saved code on startup
+  loadFromStorage();
+  setTimeout(updatePreview, 200);
+
+  // Auto-save on changes
+  editor.on('change', function() {
+    clearTimeout(editor._saveTimer);
+    editor._saveTimer = setTimeout(saveToStorage, 1000);
+  });
+
+})();
+
+// ── Service Worker 등록 ──
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js');
+}
+</script>
+</body>
+</html>
