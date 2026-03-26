@@ -1,0 +1,1071 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>메모장 - 코드 학습</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  :root {
+    --bg: #f5f5f5; --surface: #ffffff; --border: #e0e0e0;
+    --text: #333333; --text-light: #888888; --accent: #666666;
+  }
+  html, body {
+    height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg); color: var(--text); overflow: hidden;
+  }
+  .app { display: flex; flex-direction: column; height: 100%; }
+
+  /* Header */
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; background: var(--surface);
+    border-bottom: 1px solid var(--border); height: 44px; flex-shrink: 0;
+  }
+  .header-title { font-size: 16px; font-weight: 600; }
+  .header-btn {
+    background: none; border: none; font-size: 13px; color: var(--accent);
+    cursor: pointer; padding: 4px 8px; border-radius: 6px;
+  }
+  .header-btn:active { background: var(--border); }
+  .header-btn.active { color: #2563eb; font-weight: 600; }
+
+  /* File list */
+  .file-list {
+    flex-shrink: 0; background: var(--surface); border-bottom: 1px solid var(--border);
+    overflow-x: auto; white-space: nowrap; padding: 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .file-list::-webkit-scrollbar { display: none; }
+  .file-chip {
+    display: inline-block; padding: 6px 12px; margin: 2px 4px;
+    border: 1px solid var(--border); border-radius: 16px;
+    font-size: 12px; color: var(--text-light); cursor: pointer;
+    background: var(--bg); white-space: nowrap;
+  }
+  .file-chip:active, .file-chip.active {
+    background: #e8e8e8; color: var(--text); border-color: var(--accent);
+  }
+  .file-chip .step { font-weight: 700; color: var(--accent); margin-right: 4px; }
+
+  /* Stage tabs */
+  .stage-tabs {
+    display: flex; background: var(--surface);
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+  }
+  .stage-tab {
+    flex: 1; padding: 8px 4px; border: none; background: none;
+    font-size: 12px; color: var(--text-light); cursor: pointer;
+    border-bottom: 2px solid transparent;
+  }
+  .stage-tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+
+  /* Editor */
+  .editor-pane { flex: 1; min-height: 0; overflow: hidden; }
+  .CodeMirror {
+    height: 100% !important;
+    font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
+    font-size: 13px; line-height: 1.6; background: var(--surface); color: var(--text);
+  }
+  .CodeMirror-gutters { background: var(--bg); border-right: 1px solid var(--border); }
+  .CodeMirror-linenumber { color: var(--text-light); }
+  .CodeMirror-selected { background: #d7e4f5 !important; }
+
+  /* Muted syntax - stealth */
+  .cm-s-default .cm-keyword { color: #7b5ea7; }
+  .cm-s-default .cm-def { color: #4a7a8a; }
+  .cm-s-default .cm-variable { color: #555; }
+  .cm-s-default .cm-variable-2 { color: #5a6a7a; }
+  .cm-s-default .cm-string { color: #5a7a5a; }
+  .cm-s-default .cm-number { color: #7b6b5b; }
+  .cm-s-default .cm-comment { color: #aaa; font-style: italic; }
+  .cm-s-default .cm-type { color: #4a7a6a; }
+  .cm-s-default .cm-property { color: #6b6b6b; }
+  .cm-s-default .cm-atom { color: #7b5ea7; }
+  .cm-s-default .cm-meta { color: #888; }
+  .cm-s-default .cm-tag { color: #6b7280; }
+  .cm-s-default .cm-attribute { color: #7c6f64; }
+
+  /* Info panel */
+  .info-panel {
+    flex-shrink: 0; padding: 10px 16px; background: var(--surface);
+    border-top: 1px solid var(--border); font-size: 12px;
+    color: var(--text-light); max-height: 80px; overflow-y: auto;
+  }
+  .info-panel b { color: var(--text); }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="header">
+    <span class="header-title">Salty Parking 코드 학습</span>
+    <a href="index.html" class="header-btn">에디터</a>
+  </div>
+
+  <div class="stage-tabs" id="stageTabs"></div>
+  <div class="file-list" id="fileList"></div>
+  <div class="editor-pane"><textarea id="code"></textarea></div>
+  <div class="info-panel" id="infoPanel"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/dart/dart.min.js"></script>
+<script>
+const FILES = [
+  // Stage 1: 앱의 뼈대
+  {
+    stage: 1, step: 1,
+    name: "main.dart",
+    path: "lib/main.dart",
+    desc: "앱 진입점. Firebase/AdMob 초기화 후 MultiProvider로 8개 상태관리 Provider를 등록하고 SaltyParkingApp을 실행한다.",
+    code: `import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:provider/provider.dart';
+import 'firebase_options.dart';
+import 'app.dart';
+import 'core/app_logger.dart';
+import 'core/log_tags.dart';
+import 'services/auth_service.dart';
+import 'services/notification_service.dart';
+import 'services/deep_link_service.dart';
+import 'providers/parking_mining_provider.dart';
+import 'providers/withdrawal_provider.dart';
+import 'providers/store_provider.dart';
+import 'providers/squad_provider.dart';
+import 'providers/ev_charging_provider.dart';
+import 'providers/ev_squad_provider.dart';
+import 'providers/my_charger_provider.dart';
+
+/// 앱의 진입점
+/// Firebase와 AdMob을 초기화하고 Provider를 설정한다.
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Firebase 초기화 (중복 방지)
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (e) {
+    // 이미 초기화된 경우 무시 (hot reload 시)
+    AppLogger.debug('Firebase already initialized: \$e', tag: LogTags.app);
+  }
+
+  // AdMob 초기화
+  await MobileAds.instance.initialize();
+  AppLogger.info('AdMob 초기화 완료', tag: LogTags.app);
+
+  // NotificationService 초기화 (로컬 푸시 알림)
+  await NotificationService.instance.initialize();
+
+  // DeepLinkService 초기화 (친구 추천 딥링크)
+  await DeepLinkService().init();
+
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthService()),
+        ChangeNotifierProvider(create: (_) => ParkingMiningProvider()),
+        ChangeNotifierProvider(create: (_) => WithdrawalProvider()),
+        ChangeNotifierProvider(create: (_) => StoreProvider()),
+        ChangeNotifierProvider(create: (_) => SquadProvider()),
+        ChangeNotifierProvider(create: (_) => EvChargingProvider()),
+        ChangeNotifierProvider(create: (_) => EvSquadProvider()),
+        ChangeNotifierProvider(create: (_) => MyChargerProvider()),
+      ],
+      child: const SaltyParkingApp(),
+    ),
+  );
+}`
+  },
+  {
+    stage: 1, step: 2,
+    name: "app.dart",
+    path: "lib/app.dart",
+    desc: "MaterialApp 루트 위젯. 다크 테마, Google Fonts(주아체), FCM 포그라운드/백그라운드 메시지 핸들링을 설정한다. GlobalKey<NavigatorState>로 어디서든 팝업 표시 가능.",
+    code: `import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'constants/constants.dart';
+import 'screens/splash_screen.dart';
+import 'widgets/common/squad_trade_success_overlay.dart';
+import 'widgets/common/squad_claim_overlay.dart';
+
+/// 앱의 루트 위젯
+/// Material App을 설정하고 다크모드 테마를 적용한다.
+class SaltyParkingApp extends StatefulWidget {
+  const SaltyParkingApp({super.key});
+
+  /// 글로벌 NavigatorKey (FCM 포그라운드 팝업용)
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
+  @override
+  State<SaltyParkingApp> createState() => _SaltyParkingAppState();
+}
+
+class _SaltyParkingAppState extends State<SaltyParkingApp> {
+  StreamSubscription<RemoteMessage>? _fcmSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _setupFcmForegroundListener();
+    _setupFcmBackgroundTapHandlers();
+  }
+
+  @override
+  void dispose() {
+    _fcmSubscription?.cancel();
+    super.dispose();
+  }
+
+  /// FCM 포그라운드 메시지 리스너
+  void _setupFcmForegroundListener() {
+    _fcmSubscription = FirebaseMessaging.onMessage.listen((message) {
+      final data = message.data;
+      final type = data['type'];
+
+      if (type == 'squad_trade_purchased') {
+        final ctx = SaltyParkingApp.navigatorKey.currentContext;
+        if (ctx != null) {
+          final title = message.notification?.title ?? '스쿼드 거래 성사!';
+          final body = message.notification?.body ?? '내 자리가 팔렸습니다';
+          SquadTradeSuccessOverlay.show(ctx, title: title, message: body);
+        }
+      } else if (type == 'ev_baton_touch_reserved') {
+        final ctx = SaltyParkingApp.navigatorKey.currentContext;
+        if (ctx != null) {
+          final title = message.notification?.title ?? '바통 터치 예약 요청';
+          final body = message.notification?.body ?? '구매자가 예약을 요청했습니다.';
+          SquadTradeSuccessOverlay.show(ctx, title: title, message: body);
+        }
+      }
+      // ... 기타 FCM 타입 처리
+    });
+  }
+
+  /// FCM 백그라운드/종료 상태에서 알림 탭 시 처리
+  void _setupFcmBackgroundTapHandlers() {
+    FirebaseMessaging.instance.getInitialMessage().then((message) {
+      if (message != null) _handleFcmMessageTap(message);
+    });
+    FirebaseMessaging.onMessageOpenedApp.listen(_handleFcmMessageTap);
+  }
+
+  void _handleFcmMessageTap(RemoteMessage message) {
+    // ... 알림 탭 시 적절한 오버레이 표시
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      navigatorKey: SaltyParkingApp.navigatorKey,
+      title: '짭짤한 주차',
+      debugShowCheckedModeBanner: false,
+      theme: _buildDarkTheme(),
+      home: const SplashScreen(),
+    );
+  }
+
+  ThemeData _buildDarkTheme() {
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      fontFamily: GoogleFonts.jua().fontFamily,
+      scaffoldBackgroundColor: AppColors.background,
+      colorScheme: const ColorScheme.dark(
+        primary: AppColors.primary,
+        secondary: AppColors.secondary,
+        tertiary: AppColors.tertiary,
+        surface: AppColors.surface,
+      ),
+      // ... 카드, 버튼, 텍스트 테마 설정
+    );
+  }
+}`
+  },
+  {
+    stage: 1, step: 3,
+    name: "splash_screen.dart",
+    path: "lib/screens/splash_screen.dart",
+    desc: "스플래시 화면. addPostFrameCallback으로 첫 프레임 후 AppInitializer.determineNextScreen()을 호출하여 로그인/프로필/활성세션 상태에 따라 적절한 화면으로 라우팅한다.",
+    code: `import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../constants/constants.dart';
+import '../core/app_logger.dart';
+import '../core/log_tags.dart';
+import '../services/auth_service.dart';
+import '../services/app_initializer.dart';
+
+/// 스플래시 화면
+/// 앱 로고와 캐릭터 애니메이션을 표시하고,
+/// 로그인 상태에 따라 적절한 화면으로 이동한다.
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key});
+
+  @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initializeApp();
+    });
+  }
+
+  Future<void> _initializeApp() async {
+    await Future.delayed(
+      const Duration(milliseconds: AppConstants.splashDurationMs),
+    );
+    if (!mounted) return;
+
+    final authService = context.read<AuthService>();
+    final initializer = AppInitializer(authService: authService);
+    final nextScreen = await initializer.determineNextScreen();
+
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => nextScreen),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Image.asset('assets/images/title_logo.png', width: 280),
+            const SizedBox(height: 32),
+            Image.asset('assets/images/raccoon_shake.gif',
+              width: 180, height: 180),
+            const SizedBox(height: 12),
+            Text('로딩중...',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13)),
+          ],
+        ),
+      ),
+    );
+  }
+}`
+  },
+
+  // Stage 2: 데이터 구조
+  {
+    stage: 2, step: 4,
+    name: "user_model.dart",
+    path: "lib/models/user_model.dart",
+    desc: "유저 데이터 모델. Firestore users 컬렉션과 1:1 매핑. 닉네임, 레벨, 차량정보, 포인트(wallet/pending/total), 스트릭, 박스 인벤토리 등을 담고 있다. Value Object 패턴으로 관련 데이터를 그룹핑.",
+    code: `import 'package:cloud_firestore/cloud_firestore.dart';
+import 'user_value_objects.dart';
+
+/// 사용자 모델
+/// Firestore의 users 컬렉션 문서를 표현한다.
+class UserModel {
+  final String uid;
+  final String? email;
+  final String? displayName;
+  final String? photoURL;
+  final DateTime? createdAt;
+  final bool profileCompleted;
+
+  // 닉네임 & 레벨
+  final String? nickname;
+  final int level;
+  final int totalExp;
+  final int weeklyExp;
+
+  // 차량 정보
+  final String? vehicleNumber;
+  final String? address;
+  final String? roadAddress;
+  final GeoPoint? addressLocation;
+
+  // 포인트 정보
+  final int totalPoints;    // 누적 포인트 (역대 총합)
+  final int walletPoints;   // 확정 포인트 (정제 완료, 사용 가능)
+  final int pendingPoints;  // 임시 포인트 (정제 전, 21시 마감)
+  final DateTime? pendingPointsExpiry;
+
+  // 추천인 코드 정보
+  final String? myReferralCode;
+  final bool usedReferral;
+
+  // 입주민 인증 상태
+  final bool isVerifiedResident;
+
+  // 칼출차 챌린지 정보
+  final int consecutivePunctualDays;
+  final DateTime? lastPunctualDate;
+
+  // 박스 타입별 인벤토리
+  final int smallBoxCount;    // 스몰 (10~50P) - 매일
+  final int normalBoxCount;   // 노멀 (100~300P) - 5일마다
+  final int bigBoxCount;      // 빅 (500~1000P) - 10일마다
+  final int premiumBoxCount;  // 특급 (2000~5000P) - 30일마다
+
+  int get totalBoxCount =>
+    smallBoxCount + normalBoxCount + bigBoxCount + premiumBoxCount;
+
+  // ========== 값 객체 접근자 (캐싱) ==========
+  late final PointsInfo points = PointsInfo(
+    total: totalPoints, wallet: walletPoints,
+    pending: pendingPoints, pendingExpiry: pendingPointsExpiry,
+  );
+
+  late final ChallengeInfo challenge = ChallengeInfo(
+    consecutiveDays: consecutivePunctualDays,
+    lastPunctualDate: lastPunctualDate,
+  );
+
+  // ... 생성자, fromFirestore, toFirestore, copyWith 생략
+
+  /// Firestore 문서로부터 UserModel을 생성한다.
+  factory UserModel.fromFirestore(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    return UserModel(
+      uid: doc.id,
+      email: data['email'],
+      displayName: data['displayName'],
+      // ... 40개+ 필드 매핑
+      walletPoints: data['walletPoints'] ?? data['currentPoints'] ?? 0,
+      // 마이그레이션 대응: currentPoints → walletPoints
+    );
+  }
+}`
+  },
+  {
+    stage: 2, step: 5,
+    name: "parking_session.dart",
+    path: "lib/models/parking_session.dart",
+    desc: "주차 세션 모델. 상태 전이는 단방향(active→paused→completed). MiningSessionBase 인터페이스를 구현하여 EV 충전과 공통 로직을 공유한다.",
+    code: `import 'package:cloud_firestore/cloud_firestore.dart';
+import '../providers/base_mining_provider.dart';
+
+/// 주차 세션 모델
+/// Firestore의 parking_sessions 컬렉션 문서를 표현한다.
+/// [백엔드 가드레일 #4] 상태 전이: idle → active → paused → completed (단방향)
+class ParkingSession implements MiningSessionBase {
+  final String id;
+  final String userId;
+  final DateTime startTime;
+  final DateTime? endTime;
+  final int targetMinutes;     // 목표 주차 시간 (분)
+  final int earnedPoints;      // 획득 포인트
+  final ParkingStatus status;
+  final DateTime? pausedAt;    // 일시정지 시각
+  final int totalPausedSeconds; // 총 일시정지 시간 (초)
+  final DateTime? lastMiningTime; // 마지막 채굴 시각 (백그라운드 안전)
+  final int sessionIndex;      // 오늘 몇 번째 세션 (효율 계수 계산용)
+
+  ParkingSession({ /* ... 생성자 */ });
+
+  factory ParkingSession.fromFirestore(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    return ParkingSession(
+      id: doc.id,
+      userId: data['userId'] as String,
+      startTime: (data['startTime'] as Timestamp).toDate(),
+      endTime: data['endTime'] != null
+          ? (data['endTime'] as Timestamp).toDate() : null,
+      targetMinutes: data['targetMinutes'] as int,
+      earnedPoints: data['earnedPoints'] as int? ?? 0,
+      status: ParkingStatus.fromString(data['status'] as String),
+      pausedAt: data['pausedAt'] != null
+          ? (data['pausedAt'] as Timestamp).toDate() : null,
+      totalPausedSeconds: data['totalPausedSeconds'] as int? ?? 0,
+      lastMiningTime: data['lastMiningTime'] != null
+          ? (data['lastMiningTime'] as Timestamp).toDate() : null,
+      sessionIndex: data['sessionIndex'] as int? ?? 1,
+    );
+  }
+
+  // MiningSessionBase 구현
+  @override
+  bool get isActive => status == ParkingStatus.active;
+  @override
+  bool get isPaused => status == ParkingStatus.paused;
+}
+
+/// 주차 세션 상태
+/// [백엔드 가드레일 #4] 상태 전이는 단방향
+enum ParkingStatus {
+  active,     // 채굴 중
+  paused,     // 일시정지
+  completed,  // 정상 종료
+  moved;      // 위치 이탈로 인한 강제 종료
+
+  static ParkingStatus fromString(String value) {
+    return ParkingStatus.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => ParkingStatus.active,
+    );
+  }
+}`
+  },
+  {
+    stage: 2, step: 6,
+    name: "game_config.dart",
+    path: "lib/constants/game_config.dart",
+    desc: "게임 설정 상수 모음. 랜덤박스 확률/포인트, 스트릭 마일스톤(5/10/30일), GPS 허용 거리(200m), 부스트 배율 등. 실제 보상 계산은 서버(Cloud Functions)에서 수행.",
+    code: `/// 게임 설정 상수
+///
+/// 주의: 실제 보상 계산은 서버(Cloud Functions)에서 수행된다.
+/// 이 값들은 UI 표시 및 클라이언트 사전 검증용이며,
+/// 서버의 functions/src/config/gameConfig.ts가 Single Source of Truth이다.
+class GameConfig {
+  // ========== 랜덤박스 확률 시스템 ==========
+  static const int randomBoxCommonChance = 60;     // 60%
+  static const int randomBoxUncommonChance = 30;   // 30%
+  static const int randomBoxRareChance = 9;        // 9%
+  static const int randomBoxLegendaryChance = 1;   // 1%
+
+  // ========== 스트릭 보상 시스템 ==========
+  // 매일: 스몰박스, 5일마다: 노멀박스, 10일마다: 빅박스, 30일마다: 특급박스
+  static const int premiumBoxMilestone = 30;
+  static const int bigBoxMilestone = 10;
+  static const int normalBoxMilestone = 5;
+
+  // ========== 보안 시스템 ==========
+  static const double teleportSpeedThreshold = 300.0;  // km/h
+  static const double gpsAllowedDistance = 200.0;       // 미터
+
+  // ========== 부스트 시스템 ==========
+  static const int photoBoostMultiplier = 2;
+
+  // ========== 추천인 시스템 ==========
+  static const int referralRewardPoints = 1000;
+  static const int referralCodeLength = 8;
+
+  // ========== 칼출차 챌린지 ==========
+  static const int punctualToleranceMinutes = 5;  // ±5분
+
+  const GameConfig._();
+}`
+  },
+
+  // Stage 3: 핵심 기능 (주차 마이닝)
+  {
+    stage: 3, step: 7,
+    name: "parking_preparation_screen.dart",
+    path: "lib/screens/parking_preparation_screen.dart",
+    desc: "주차 준비 화면. GPS 위치 인증(500m 이내), 목표 시간 설정, 피로도 시스템 안내 다이얼로그, EV 충전 채굴 진입점. 맵핑 아파트는 주차맵으로, 일반 아파트는 채굴옵션으로 분기.",
+    code: `import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
+
+/// 채굴 준비 화면
+/// GPS 위치를 재확인하고 목표 주차 시간을 설정한다.
+/// [백엔드 가드레일 #1] GPS 인증 없이는 채굴 시작 불가
+class ParkingPreparationScreen extends StatefulWidget { /* ... */ }
+
+class _ParkingPreparationScreenState extends State<ParkingPreparationScreen> {
+  final LocationService _locationService = LocationService();
+  Position? _currentPosition;
+  bool _isLocationVerified = false;
+  int _targetMinutes = AppConstants.minParkingMinutes; // 기본: 2시간
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkEvChargingSession();  // 이미 EV 충전 중이면 리다이렉트
+      _loadTargetLocation();       // 등록 주소 좌표 로드
+      _showTutorialIfFirstTime();  // 최초 진입 시 튜토리얼
+    });
+  }
+
+  /// GPS 위치를 확인하고 등록된 주소와의 거리를 계산한다.
+  /// 500m 이내일 때만 인증 성공으로 처리한다.
+  Future<void> _verifyLocation() async {
+    // 1. 위치 서비스 활성화 확인
+    // 2. 위치 권한 확인/요청
+    // 3. GPS 위치 가져오기
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+      ),
+    );
+    // 거리 계산 → 500m 이내면 인증 성공
+    final distance = _locationService.calculateDistance(
+      position.latitude, position.longitude,
+      _targetLatitude!, _targetLongitude!,
+    );
+    setState(() {
+      _isLocationVerified = distance <= LocationService.toleranceMeters;
+    });
+  }
+
+  /// 채굴 시작 → 피로도 시스템 안내 다이얼로그 표시
+  void _startMining() {
+    if (!_isLocationVerified) return;
+    _showFatigueInfoDialog();
+    // 확인 후:
+    // - 맵핑 아파트 → ParkingMapScreen (주차칸 선택)
+    // - 일반 아파트 → MiningOptionScreen (채굴 옵션)
+  }
+
+  /// 피로도 시스템:
+  /// 0~4시간: 100% 효율 (시급 150P)
+  /// 4~12시간: 60% 효율 (시급 90P)
+  /// 12~24시간: 40% 효율 (시급 60P)
+  /// 24시간 초과: 10% 효율 (시급 15P)
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Column(children: [
+        // GPS 위치 상태 카드
+        LocationStatusCard(isVerified: _isLocationVerified, ...),
+        // 목표 시간 설정 (인라인 피커)
+        TimeSelectionCard(onTimeChanged: _onTimeChanged),
+        // EV 충전 채굴 진입점
+        _buildEvChargingCard(),
+        // 시작 버튼
+        PrimaryButton(
+          text: '주차 시작',
+          onPressed: _isLocationVerified ? _startMining : null,
+        ),
+      ]),
+    );
+  }
+}`
+  },
+  {
+    stage: 3, step: 8,
+    name: "parking_screen.dart",
+    path: "lib/screens/parking_screen.dart",
+    desc: "메인 채굴 화면(MVVM View). UI 렌더링만 담당하고 로직은 ParkingMiningProvider에 위임. Consumer로 상태 구독, WidgetsBindingObserver로 앱 라이프사이클 감지. 칼출차/스트릭/GPS이탈 등 다양한 오버레이 처리.",
+    code: `/// 메인 채굴 화면 (MVVM View)
+///
+/// 단일 책임: UI 렌더링 및 사용자 입력 처리만 담당
+/// 모든 비즈니스 로직은 ParkingMiningProvider에서 처리
+///
+/// [백엔드 가드레일 #3] 포인트는 서버에서만 계산, UI는 표시만
+class ParkingScreen extends StatefulWidget {
+  final int targetMinutes;
+  final Position startPosition;
+  final bool isDoubleParking;
+  final String? selectedSpotId;
+  final String? apartmentId;
+  final String? matchTradeId;     // 맵 매칭 거래 ID
+  final String? pairedUserId;     // 매칭 상대방 ID (안심전화)
+  // ...
+}
+
+class _ParkingScreenState extends State<ParkingScreen>
+    with WidgetsBindingObserver {
+
+  /// Provider 초기화
+  Future<void> _initializeProvider() async {
+    _provider = context.read<ParkingMiningProvider>();
+    _provider.setAuthService(authService);
+    _provider.initializeSession(
+      targetMinutes: widget.targetMinutes,
+      startPosition: widget.startPosition,
+      isDoubleParking: widget.isDoubleParking,
+    );
+    // SquadProvider 초기화 (거래 상태)
+    // 맵 점유 처리
+    // 프로필 로드
+  }
+
+  /// 앱 라이프사이클 변경 감지
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _isInitialized) {
+      _provider.onAppResumed(); // GPS 재검증 + 포인트 동기화
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<ParkingMiningProvider>(
+      builder: (context, provider, child) {
+        // 네비게이션 처리 (정제화면 / GPS이탈)
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _handleNavigation(provider);
+        });
+
+        return Scaffold(
+          body: Column(children: [
+            MiningStatusBadge(status: session.status),
+            // 인증센터/안심전화/주차칸 표시
+            _buildCertifyButton(provider),
+            // 타이머 (원형 게이지) + 부스트 + 포인트
+            MiningTimerDisplay(
+              timeText: provider.timeText,
+              progress: provider.progress,
+              isBoostActive: provider.isBoostActive,
+              accumulatedPoints: provider.accumulatedPoints,
+            ),
+            // 일시정지 / 종료 버튼
+            MiningControlButtons(
+              onTogglePause: provider.togglePause,
+              onEndMining: _handleEndMining,
+            ),
+          ]),
+        );
+      },
+    );
+  }
+}`
+  },
+  {
+    stage: 3, step: 9,
+    name: "parking_mining_provider.dart",
+    path: "lib/providers/parking_mining_provider.dart",
+    desc: "주차 채굴 ViewModel(MVVM). BaseMiningProvider를 상속. 세션 시작/복구/종료, GPS 주기적 검증(위치이탈→강제종료), 부스트 상태, 칼출차 판정을 담당.",
+    code: `/// 채굴 화면 상태 관리 Provider (MVVM ViewModel)
+///
+/// 단일 책임: 채굴 화면의 모든 비즈니스 로직 담당
+/// - 세션 관리 (시작, 일시정지, 재개, 종료)
+/// - 타이머 관리 (UI 타이머, 채굴 타이머, GPS 검증 타이머)
+/// - GPS 위치 검증
+/// - 포인트 계산
+class ParkingMiningProvider extends BaseMiningProvider<ParkingSession> {
+  final ParkingService _parkingService;
+  final SecurityService _securityService;
+  final PointManager _pointManager;
+
+  Timer? _gpsCheckTimer;
+  int _targetMinutes = 0;
+  Position? _startPosition;
+
+  // 칼출차 결과
+  int _currentStreak = 0;
+  StreakRewardInfo? _streakReward;
+  bool _isPunctualResult = false;
+
+  /// 세션 초기화: 기존 세션 복구 or 새 세션 생성
+  Future<void> initializeSession({
+    required int targetMinutes,
+    required Position startPosition,
+    bool isDoubleParking = false,
+  }) async {
+    // 기존 활성 세션이 있으면 복구
+    final existingSession = await _parkingService.getActiveSession(userId);
+    if (existingSession != null) {
+      activeSession = await _restoreExistingSession(existingSession);
+    } else {
+      activeSession = await _createNewSession(userId, targetMinutes, startPosition);
+    }
+    await _checkBoostStatus();
+    startAllTimers();
+  }
+
+  /// GPS 위치를 주기적으로 검증
+  void _startGpsCheckTimer() {
+    _gpsCheckTimer = Timer.periodic(interval, (timer) async {
+      final isValid = await _securityService.checkLocationValid(
+        startLatitude: _startPosition!.latitude,
+        startLongitude: _startPosition!.longitude,
+      );
+      if (!isValid) {
+        await _abortDueToGpsViolation(); // 위치 이탈 → 강제 종료
+      }
+    });
+  }
+
+  /// 채굴 종료 → Cloud Function 호출 → 칼출차 판정
+  @override
+  Future<void> endMining() async {
+    stopAllTimers();
+    final elapsedMinutes = elapsedSeconds ~/ 60;
+    final isPunctual = calculator.isPunctual(
+      session!.targetMinutes, elapsedMinutes,
+    );
+
+    final endResult = await _parkingService.endSession(
+      session!.id,
+      earnedPoints: null,  // 서버에서 계산
+      isPunctual: isPunctual,
+    );
+    // → 정제 화면으로 이동
+  }
+
+  /// 앱 복귀 시 GPS 즉시 검증 + 포인트 동기화
+  Future<void> onAppResumed() async {
+    await _processMissedMining();
+    await _validateGpsLocation(isAppResumed: true);
+  }
+
+  // 타이머 표시 텍스트
+  String get timeText => remainingSeconds > 0
+    ? formatDuration(remainingSeconds)
+    : formatDuration(elapsedSeconds);
+}`
+  },
+  {
+    stage: 3, step: 10,
+    name: "parking_service.dart",
+    path: "lib/services/parking_service.dart",
+    desc: "주차 세션 비즈니스 로직. Cloud Functions를 호출하여 서버에서 GPS 검증/포인트 계산. 세션 시작 시 어뷰징 감지(슈퍼맨/Mock Location), 칼출차 알림 예약, 사진인증 부스트를 처리.",
+    code: `/// 주차 세션 관리 서비스
+///
+/// 단일 책임: 주차 세션의 생명주기 관리
+/// [백엔드 가드레일 #2] Firestore는 상태 저장소, 로직은 서비스에서
+class ParkingService extends BaseMiningService<ParkingSession> {
+  static ParkingService get instance { /* 싱글톤 */ }
+
+  /// 새로운 주차 세션을 시작한다.
+  /// 보안: Cloud Function 사용 (서버 타임스탬프)
+  Future<Result<ParkingSession>> startSession({
+    required String userId,
+    required int targetMinutes,
+    required double startLatitude,
+    required double startLongitude,
+  }) async {
+    // 1. 입력 검증 (최소 2시간)
+    // 2. 일일 횟수 제한 (6회 이상 차단)
+    // 3. 등록 주소 좌표 가져오기
+    // 4. 이상 패턴 감지 (SecurityService)
+    // 5. Cloud Function 호출 (서버 GPS 검증 + 시작)
+    final data = await cloudFunctions.call(
+      functionName: 'startParkingSession',
+      parameters: {
+        'targetMinutes': targetMinutes,
+        'startLatitude': startLatitude,
+        'startLongitude': startLongitude,
+        'addressLatitude': addressLatitude,
+        'addressLongitude': addressLongitude,
+        'sessionIndex': sessionIndex,
+      },
+    );
+    // 6. 칼출차 챌린지 알림 예약 (20분 전)
+    return Success(session);
+  }
+
+  /// 세션 종료 → Cloud Function (서버 포인트 계산)
+  Future<Result<ParkingEndSessionResult>> endSession(
+    String sessionId, {
+    int? earnedPoints,
+    bool isPunctual = false,
+  }) async {
+    await _cancelChallengeNotification();
+    final data = await cloudFunctions.call(
+      functionName: 'completeParkingSession',
+      parameters: {
+        'sessionId': sessionId,
+        'isPunctual': isPunctual,
+      },
+    );
+    // 서버 응답: earnedPoints, currentStreak, streakReward
+    return Success(ParkingEndSessionResult(...));
+  }
+
+  /// 사진 인증 부스트 (2배)
+  Future<Result<String>> uploadPhotoAuth({
+    required String userId,
+    required File photoFile,
+  }) async {
+    // Storage 업로드 → Cloud Function으로 부스트 활성화
+  }
+}`
+  },
+
+  // Stage 4: 인프라
+  {
+    stage: 4, step: 11,
+    name: "auth_service.dart",
+    path: "lib/services/auth_service.dart",
+    desc: "인증 서비스. Google/Apple 로그인, 1기기 1계정 검증(DeviceService), FCM 토큰 관리, 전화번호 인증(Firebase Phone Auth). ChangeNotifier로 인증 상태 변경을 구독 가능.",
+    code: `/// 인증 서비스
+/// 단일 책임: 인증 상태 관리, 로그인/로그아웃
+class AuthService extends ChangeNotifier {
+  final FirebaseAuth _auth;
+  final GoogleSignIn _googleSignIn;
+  final DeviceService _deviceService;
+  final UserService _userService;
+  User? _user;
+
+  AuthService({/* 의존성 주입 가능 */}) {
+    _user = _auth.currentUser; // 앱 재시작 시에도 유지
+    _auth.authStateChanges().listen((user) {
+      _user = user;
+      notifyListeners();
+    });
+  }
+
+  bool get isLoggedIn => _user != null;
+  String? get uid => _user?.uid;
+
+  /// Google 로그인 프로세스:
+  /// 1. Device ID 추출
+  /// 2. Google 로그인 UI
+  /// 3. Firebase 인증
+  /// 4. 1기기 1계정 검증
+  /// 5. 사용자 문서 생성/업데이트
+  /// 6. FCM 토큰 저장
+  Future<Result<User>> signInWithGoogle() async { /* ... */ }
+
+  /// Apple 로그인 (nonce 기반)
+  Future<Result<User>> signInWithApple() async { /* ... */ }
+
+  /// 전화번호 인증 + 현재 계정에 연결
+  Future<Result<String>> linkPhoneNumber({
+    required String verificationId,
+    required String smsCode,
+  }) async { /* ... */ }
+}`
+  },
+  {
+    stage: 4, step: 12,
+    name: "firestore_service.dart",
+    path: "lib/services/firestore_service.dart",
+    desc: "Firestore 인스턴스 싱글톤. 테스트 시 Mock 주입 가능. 모든 서비스에서 이 인스턴스를 공유한다.",
+    code: `import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// Firestore 인스턴스를 싱글톤으로 제공하는 서비스
+///
+/// 목적:
+/// - FirebaseFirestore.instance의 중복 생성 방지
+/// - 테스트 시 Mock 인스턴스 주입 가능
+/// - 일관된 Firestore 접근 방식 제공
+///
+/// 사용 방법:
+/// final firestore = FirestoreService.instance;
+/// await firestore.collection('users').doc(uid).get();
+class FirestoreService {
+  FirestoreService._();
+
+  static FirebaseFirestore? _instance;
+
+  static FirebaseFirestore get instance {
+    _instance ??= FirebaseFirestore.instance;
+    return _instance!;
+  }
+
+  /// 테스트용: Mock Firestore 인스턴스를 설정한다.
+  static void setMockInstance(FirebaseFirestore mockInstance) {
+    _instance = mockInstance;
+  }
+
+  static void resetInstance() {
+    _instance = null;
+  }
+}`
+  },
+  {
+    stage: 4, step: 13,
+    name: "point_service.dart",
+    path: "lib/services/point_service.dart",
+    desc: "포인트 계산 서비스. 랜덤 채굴 보상(일반 ±30%, 대박 5% 확률 2~3배), 정제 시 5~10% 감소, 임시 포인트 만료(21시), 광고 트리거 포인트 계산을 담당.",
+    code: `/// 포인트 계산 서비스
+/// [백엔드 가드레일 #3] 포인트는 절대 클라이언트가 직접 증가시키지 않는다.
+class PointService {
+  static const double _pointsPerMinute = 1.0;
+
+  // 랜덤 채굴 시스템 (AppConstants에서 관리)
+  static int get miningIntervalSeconds => AppEnvironment.miningIntervalSeconds;
+  static int get baseMiningPoints => AppConstants.baseMiningPoints;
+  static double get jackpotProbability => AppConstants.jackpotProbability;
+
+  /// 정제 과정에서 감소할 포인트를 계산한다.
+  /// 5~10% 랜덤 감소 (불순물 제거 컨셉)
+  static int calculateRefiningLoss(int currentPoints, double progress) {
+    final lossPercentage = 0.05 + 0.05 * progress;
+    return currentPoints - (currentPoints * lossPercentage).round();
+  }
+
+  /// 랜덤 채굴 보상 생성
+  /// - 일반: 7~13 포인트 (기준 10 ± 30%)
+  /// - 대박(5% 확률): 20~30 포인트 (2~3배)
+  static int generateRandomMiningReward() {
+    final random = Random();
+    final isJackpot = random.nextDouble() < jackpotProbability;
+
+    if (isJackpot) {
+      final multiplier = 2.0 + random.nextDouble() * 1.0;
+      return (baseMiningPoints * multiplier).round();
+    } else {
+      final variation = baseMiningPoints * 0.3;
+      return (baseMiningPoints - variation +
+        random.nextDouble() * variation * 2).round();
+    }
+  }
+
+  /// 임시 포인트 만료 시간 (당일 21:00)
+  static DateTime getTodayExpiry() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, 21, 0, 0);
+  }
+}`
+  },
+];
+
+const STAGES = [
+  { id: 1, name: '1. 앱 뼈대' },
+  { id: 2, name: '2. 데이터' },
+  { id: 3, name: '3. 핵심기능' },
+  { id: 4, name: '4. 인프라' },
+];
+
+let currentStage = 1;
+let currentFileIdx = 0;
+
+const editor = CodeMirror.fromTextArea(document.getElementById('code'), {
+  mode: 'dart',
+  lineNumbers: true,
+  lineWrapping: true,
+  readOnly: true,
+  inputStyle: 'contenteditable',
+});
+
+function renderStageTabs() {
+  const el = document.getElementById('stageTabs');
+  el.innerHTML = STAGES.map(s =>
+    `<button class="stage-tab ${s.id === currentStage ? 'active' : ''}" data-stage="${s.id}">${s.name}</button>`
+  ).join('');
+  el.querySelectorAll('.stage-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentStage = parseInt(btn.dataset.stage);
+      currentFileIdx = FILES.findIndex(f => f.stage === currentStage);
+      render();
+    });
+  });
+}
+
+function renderFileList() {
+  const el = document.getElementById('fileList');
+  const stageFiles = FILES.filter(f => f.stage === currentStage);
+  el.innerHTML = stageFiles.map((f, i) => {
+    const globalIdx = FILES.indexOf(f);
+    return `<span class="file-chip ${globalIdx === currentFileIdx ? 'active' : ''}" data-idx="${globalIdx}"><span class="step">#${f.step}</span>${f.name}</span>`;
+  }).join('');
+  el.querySelectorAll('.file-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      currentFileIdx = parseInt(chip.dataset.idx);
+      render();
+    });
+  });
+}
+
+function renderEditor() {
+  const file = FILES[currentFileIdx];
+  editor.setValue(file.code);
+  editor.scrollTo(0, 0);
+  document.getElementById('infoPanel').innerHTML =
+    `<b>${file.path}</b><br>${file.desc}`;
+}
+
+function render() {
+  renderStageTabs();
+  renderFileList();
+  renderEditor();
+}
+
+render();
+</script>
+</body>
+</html>
